@@ -1,8 +1,10 @@
 import os
 import numpy as np
+import pytest
 
 from core.dataset import Dataset
 from core.linear_regression import LinearRegression
+from pipeline.builder import HousePriceModelBuilder, HousePricePredictionSystem
 from pipeline.evaluator import Evaluator
 from pipeline.trainer import Trainer
 from utils import metrics
@@ -50,3 +52,32 @@ def test_training_evaluation_and_model_persistence(tmp_path):
     loaded = Trainer.load(str(model_file))
 
     assert np.allclose(trainer.predict(X_test), loaded.predict(X_test))
+
+
+def test_house_price_model_builder_step_by_step(tmp_path):
+    data_path = os.path.join(ROOT, "data", "house_data.csv")
+    system = (
+        HousePriceModelBuilder()
+        .set_dataset(data_path, target="price", test_size=0.2, seed=42)
+        .set_scalers()
+        .set_model(LinearRegression(lr=0.05, epochs=1000))
+        .train()
+        .evaluate()
+        .build()
+    )
+
+    assert isinstance(system, HousePricePredictionSystem)
+    assert system.evaluation["R2"] > 0.9
+
+    model_file = tmp_path / "system.pkl"
+    system.save(str(model_file))
+    loaded = HousePricePredictionSystem.load(str(model_file))
+
+    sample = np.array([[150.0, 3.0, 2.0, 10.0, 5.0]])
+    assert np.allclose(system.predict(sample), loaded.predict(sample))
+
+
+def test_builder_requires_training_before_build():
+    builder = HousePriceModelBuilder().set_model(LinearRegression())
+    with pytest.raises(ValueError):
+        builder.build()
